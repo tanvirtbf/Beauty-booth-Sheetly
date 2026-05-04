@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { useData } from '../context/DataContext'
@@ -29,11 +29,13 @@ export default function EditPage() {
   const [dragFromIdx, setDragFromIdx] = useState(null)
   const [dragOverIdx, setDragOverIdx] = useState(null)
   const [addColError, setAddColError] = useState('')
+  const jumpCursorRef = useRef(0)
 
   useEffect(() => {
     setDragFromIdx(null)
     setDragOverIdx(null)
     setAddColError('')
+    jumpCursorRef.current = 0
   }, [activeSheet])
 
   const askConfirm = (config) => setConfirmState(config)
@@ -106,6 +108,34 @@ export default function EditPage() {
   const toNumber = (v) => {
     const n = parseFloat(String(v).replace(/[^0-9.\-]/g, ''))
     return Number.isFinite(n) ? n : NaN
+  }
+
+  const hasMoreThan2Decimals = (v) => {
+    if (v === '' || v === null || v === undefined) return false
+    const s = String(v).trim()
+    if (!s) return false
+    const match = s.match(/\.(\d+)/)
+    return !!match && match[1].length > 2
+  }
+
+  const invalidPriceCount = unitPriceCol
+    ? rows.reduce(
+        (n, r) => n + (hasMoreThan2Decimals(r[unitPriceCol]) ? 1 : 0),
+        0
+      )
+    : 0
+
+  const jumpToNextInvalid = () => {
+    const nodes = document.querySelectorAll(
+      'input[data-invalid-price="true"]'
+    )
+    if (nodes.length === 0) return
+    const idx = jumpCursorRef.current % nodes.length
+    const el = nodes[idx]
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.focus()
+    el.select?.()
+    jumpCursorRef.current = idx + 1
   }
 
   const handleCellChange = (rowIdx, col, newValue) => {
@@ -350,6 +380,31 @@ export default function EditPage() {
           </div>
         )}
 
+        {unitPriceCol && invalidPriceCount > 0 && (
+          <div className="mb-4 flex items-center gap-2 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+            <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            <span>
+              <span className="font-semibold">{invalidPriceCount}</span>{' '}
+              <span className="font-semibold">{unitPriceCol}</span>{' '}
+              cell{invalidPriceCount > 1 ? 's have' : ' has'} more than 2 decimal places — please fix manually.
+            </span>
+            <button
+              onClick={jumpToNextInvalid}
+              className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-600 text-white font-semibold hover:bg-red-700 transition text-xs"
+            >
+              Jump to next
+              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="5" y1="12" x2="19" y2="12" />
+                <polyline points="12 5 19 12 12 19" />
+              </svg>
+            </button>
+          </div>
+        )}
+
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
           <div className="overflow-auto max-h-[calc(100vh-280px)]">
             {rows.length === 0 ? (
@@ -461,24 +516,35 @@ export default function EditPage() {
                       </td>
                       {columns.map((col) => {
                         const isAmount = col === amountCol
+                        const isUnitPrice = col === unitPriceCol
+                        const cellValue = rows[i][col]
+                        const isInvalidPrice =
+                          isUnitPrice && hasMoreThan2Decimals(cellValue)
                         return (
                           <td key={col} className="px-1 py-1">
                             <input
                               type="text"
                               readOnly={isAmount}
-                              value={rows[i][col] ?? ''}
+                              value={cellValue ?? ''}
                               onChange={(e) =>
                                 handleCellChange(i, col, e.target.value)
+                              }
+                              data-invalid-price={
+                                isInvalidPrice ? 'true' : undefined
                               }
                               title={
                                 isAmount
                                   ? 'Auto-calculated: Quantity × Unit Price'
+                                  : isInvalidPrice
+                                  ? 'More than 2 decimal places — please edit to keep only 2 digits after the decimal point.'
                                   : undefined
                               }
-                              className={`w-full px-2 py-1.5 rounded-md border border-transparent outline-none min-w-[120px] text-sm transition ${
+                              className={`w-full px-2 py-1.5 rounded-md outline-none min-w-[120px] text-sm transition ${
                                 isAmount
-                                  ? 'bg-amber-50 text-amber-900 cursor-not-allowed font-medium'
-                                  : 'text-slate-800 hover:bg-slate-50 focus:bg-white focus:border-slate-400 focus:ring-2 focus:ring-slate-100'
+                                  ? 'border border-transparent bg-amber-50 text-amber-900 cursor-not-allowed font-medium'
+                                  : isInvalidPrice
+                                  ? 'border border-red-400 bg-red-50 text-red-700 font-semibold focus:border-red-500 focus:ring-2 focus:ring-red-100'
+                                  : 'border border-transparent text-slate-800 hover:bg-slate-50 focus:bg-white focus:border-slate-400 focus:ring-2 focus:ring-slate-100'
                               }`}
                             />
                           </td>
